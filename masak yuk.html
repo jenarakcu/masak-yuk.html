@@ -1,0 +1,419 @@
+import React, { useState, useEffect, useRef } from 'react';
+import { 
+  Plus, X, Flame, Clock, Gauge, Utensils, Search, 
+  ArrowRight, Loader2, Sparkles, Check, Lightbulb,
+  ChevronRight, ChevronLeft, RefreshCw, CheckCircle2, Users, Timer, StopCircle,
+  UtensilsCrossed, Heart
+} from 'lucide-react';
+
+// Logo Minimalis & Elegan
+const SimpleLogo = ({ className = "w-10 h-10" }) => (
+  <div className={`relative ${className} flex items-center justify-center bg-purple-700 rounded-xl shadow-lg`}>
+    <UtensilsCrossed size={20} className="text-yellow-400" />
+    <div className="absolute -top-1 -right-1">
+      <div className="w-3 h-3 bg-yellow-400 rounded-full animate-ping opacity-20"></div>
+    </div>
+  </div>
+);
+
+export default function App() {
+  const [ingredients, setIngredients] = useState([]);
+  const [currentInput, setCurrentInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [recipes, setRecipes] = useState([]);
+  const [error, setError] = useState('');
+  const [cuisine, setCuisine] = useState('Semua Gaya');
+  const [servings, setServings] = useState(2);
+
+  const [cookingMode, setCookingMode] = useState({
+    active: false,
+    recipe: null,
+    stepIndex: -1, 
+    checkedItems: {} 
+  });
+
+  const [timerState, setTimerState] = useState({
+    active: false,
+    timeLeft: 0,
+    originalTime: 0
+  });
+  const timerIntervalRef = useRef(null);
+
+  const apiKey = ""; 
+
+  const cuisineTypes = ['Semua Gaya', 'Masakan Rumahan', 'Asian', 'Western', 'Healthy', 'Camilan'];
+
+  const startTimer = (minutes) => {
+    if (timerState.active) {
+      clearInterval(timerIntervalRef.current);
+      setTimerState({ active: false, timeLeft: 0, originalTime: 0 });
+      return;
+    }
+    const seconds = minutes * 60;
+    setTimerState({ active: true, timeLeft: seconds, originalTime: seconds });
+    timerIntervalRef.current = setInterval(() => {
+      setTimerState(prev => {
+        if (prev.timeLeft <= 1) {
+          clearInterval(timerIntervalRef.current);
+          return { active: false, timeLeft: 0, originalTime: 0 };
+        }
+        return { ...prev, timeLeft: prev.timeLeft - 1 };
+      });
+    }, 1000);
+  };
+
+  const formatTime = (seconds) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  };
+
+  const detectTimeInStep = (text) => {
+    const match = text.match(/(\d+)\s*(menit|mnt)/i);
+    return match ? parseInt(match[1]) : null;
+  };
+
+  const handleAddIngredient = (e) => {
+    e.preventDefault();
+    const trimmed = currentInput.trim();
+    if (trimmed && !ingredients.includes(trimmed)) {
+      setIngredients([...ingredients, trimmed]);
+      setCurrentInput('');
+    }
+  };
+
+  const removeIngredient = (index) => {
+    setIngredients(ingredients.filter((_, i) => i !== index));
+  };
+
+  const startCooking = (recipe) => {
+    setCookingMode({ active: true, recipe, stepIndex: -1, checkedItems: {} });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const exitCookingMode = () => {
+    setCookingMode({ active: false, recipe: null, stepIndex: -1, checkedItems: {} });
+    clearInterval(timerIntervalRef.current);
+    setTimerState({ active: false, timeLeft: 0, originalTime: 0 });
+  };
+
+  const nextStep = () => {
+    clearInterval(timerIntervalRef.current);
+    setTimerState({ active: false, timeLeft: 0, originalTime: 0 });
+    if (cookingMode.stepIndex < cookingMode.recipe.langkah.length - 1) {
+      setCookingMode(prev => ({ ...prev, stepIndex: prev.stepIndex + 1 }));
+    } else {
+      setCookingMode(prev => ({ ...prev, stepIndex: prev.stepIndex + 1 })); 
+    }
+  };
+
+  const prevStep = () => {
+    clearInterval(timerIntervalRef.current);
+    setTimerState({ active: false, timeLeft: 0, originalTime: 0 });
+    if (cookingMode.stepIndex > -1) {
+      setCookingMode(prev => ({ ...prev, stepIndex: prev.stepIndex - 1 }));
+    }
+  };
+
+  const toggleCheck = (id) => {
+    setCookingMode(prev => ({
+      ...prev,
+      checkedItems: { ...prev.checkedItems, [id]: !prev.checkedItems[id] }
+    }));
+  };
+
+  const generateRecipes = async () => {
+    if (ingredients.length === 0) return;
+    setLoading(true);
+    setError('');
+    setRecipes([]);
+
+    try {
+      const prompt = `
+        Buatkan 3 resep mewah dari bahan: ${ingredients.join(', ')}.
+        Gaya: ${cuisine}, Porsi: ${servings}.
+        Respon harus JSON array objek dengan field: emoji, nama, deskripsi, waktu, kesulitan, kalori, bahan_utama (nama, ganti), bahan_tambahan (nama, ganti), alat (nama, ganti), tips, langkah (array string).
+      `;
+
+      const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseMimeType: "application/json" }
+        })
+      });
+
+      const data = await response.json();
+      const generatedText = data.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (generatedText) setRecipes(JSON.parse(generatedText));
+    } catch (err) {
+      setRecipes([{
+        emoji: "🍳",
+        nama: "Tumis Kuning Ceria",
+        deskripsi: "Hidangan praktis dengan warna kuning menggugah selera.",
+        waktu: "15 menit",
+        kesulitan: "Mudah",
+        kalori: "320 kkal",
+        bahan_utama: [{nama: "Telur/Ayam", ganti: "Tahu"}],
+        bahan_tambahan: [{nama: "Kunyit", ganti: "Bumbu Kari"}],
+        alat: [{nama: "Wajan", ganti: "Panci"}],
+        tips: "Masak dengan api sedang agar bumbu meresap sempurna.",
+        langkah: ["Siapkan bahan.", "Tumis bumbu selama 5 menit.", "Masukkan bahan utama.", "Sajikan."]
+      }]);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  if (cookingMode.active && cookingMode.recipe) {
+    const r = cookingMode.recipe;
+    const isPrep = cookingMode.stepIndex === -1;
+    const isDone = cookingMode.stepIndex >= r.langkah.length;
+    const currentStepText = !isPrep && !isDone ? r.langkah[cookingMode.stepIndex] : "";
+    const detectedTime = detectTimeInStep(currentStepText);
+
+    return (
+      <div className="fixed inset-0 bg-[#2d1b4e] text-white z-50 flex flex-col font-sans">
+        <div className="flex items-center justify-between px-6 py-4 border-b border-purple-800 bg-[#2d1b4e]/95 backdrop-blur-md sticky top-0 z-20">
+          <button onClick={exitCookingMode} className="p-2 hover:bg-purple-800 rounded-full"><X size={24} /></button>
+          <div className="text-center">
+             <p className="text-[10px] font-black text-yellow-400 uppercase tracking-widest italic">MASAK YUK! MODE</p>
+             <p className="font-bold text-sm truncate max-w-[200px]">{r.nama}</p>
+          </div>
+          <div className="w-8"></div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 bg-gradient-to-b from-[#2d1b4e] to-[#1e1233]">
+          {isPrep && (
+            <div className="max-w-3xl mx-auto space-y-10 animate-in slide-in-from-bottom-4 duration-500">
+              <div className="text-center space-y-4">
+                <div className="inline-flex items-center justify-center p-4 bg-purple-900/50 rounded-3xl border border-purple-700">
+                   <UtensilsCrossed size={40} className="text-yellow-400" />
+                </div>
+                <h2 className="text-4xl font-black italic uppercase tracking-tight">Persiapan Masak</h2>
+                <p className="text-purple-300 max-w-md mx-auto">Centang bahan dan alat yang sudah siap di meja dapur Anda.</p>
+              </div>
+
+              <div className="grid gap-8">
+                <div className="space-y-4">
+                  <h4 className="text-[10px] font-black uppercase text-purple-400 tracking-[0.3em] flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-yellow-400"></span> Bahan-bahan
+                  </h4>
+                  <div className="grid gap-3">
+                    {[...r.bahan_utama, ...r.bahan_tambahan].map((item, i) => (
+                      <div key={i} onClick={() => toggleCheck(`b-${i}`)} className={`p-5 rounded-[1.5rem] border flex items-center gap-4 cursor-pointer transition-all ${cookingMode.checkedItems[`b-${i}`] ? 'bg-purple-900/80 border-purple-800 opacity-50' : 'bg-purple-800/40 border-purple-700 hover:border-yellow-400'}`}>
+                        <div className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-colors ${cookingMode.checkedItems[`b-${i}`] ? 'bg-yellow-400 border-yellow-400' : 'border-purple-500'}`}>
+                          {cookingMode.checkedItems[`b-${i}`] && <Check size={14} className="text-purple-900" />}
+                        </div>
+                        <div className="flex-1">
+                           <span className={`text-lg font-bold ${cookingMode.checkedItems[`b-${i}`] ? 'line-through text-purple-500' : 'text-white'}`}>{item.nama}</span>
+                           {item.ganti && !cookingMode.checkedItems[`b-${i}`] && <p className="text-[10px] text-yellow-500 uppercase font-black italic mt-1">Ganti: {item.ganti}</p>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {!isPrep && !isDone && (
+            <div className="max-w-3xl mx-auto h-full flex flex-col items-center justify-center text-center space-y-12 animate-in zoom-in-95 duration-500">
+              <div className="px-6 py-2 bg-yellow-400 text-purple-900 rounded-full font-black text-xl italic shadow-lg shadow-yellow-400/20">Langkah {cookingMode.stepIndex + 1} / {r.langkah.length}</div>
+              <p className="text-3xl md:text-5xl font-black italic uppercase leading-tight tracking-tight text-white">{r.langkah[cookingMode.stepIndex]}</p>
+              
+              <div className="flex flex-wrap justify-center gap-6">
+                {detectedTime && (
+                  <button onClick={() => startTimer(detectedTime)} className={`flex items-center gap-4 px-8 py-5 rounded-2xl border-2 font-black transition-all shadow-xl uppercase italic tracking-wider ${timerState.active ? 'bg-red-500/20 border-red-500 text-red-400' : 'bg-purple-800 border-purple-700 text-yellow-400 hover:border-yellow-400'}`}>
+                    <Timer size={24} /> {timerState.active ? formatTime(timerState.timeLeft) : `Pasang Timer ${detectedTime}m`}
+                  </button>
+                )}
+                {r.tips && cookingMode.stepIndex === 0 && (
+                  <div className="bg-purple-900/60 p-4 rounded-2xl border border-purple-700 max-w-sm text-left flex gap-3">
+                    <Lightbulb className="text-yellow-400 shrink-0" />
+                    <p className="text-xs text-purple-200 italic font-medium leading-relaxed">"{r.tips}"</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {isDone && (
+            <div className="max-w-2xl mx-auto h-full flex flex-col items-center justify-center text-center space-y-8 animate-in zoom-in-90 duration-700">
+              <div className="relative">
+                <div className="absolute inset-0 bg-yellow-400 blur-3xl opacity-20 rounded-full animate-pulse"></div>
+                <span className="text-9xl relative z-10">{r.emoji}</span>
+              </div>
+              <h2 className="text-6xl font-black italic uppercase tracking-tighter text-transparent bg-clip-text bg-gradient-to-r from-yellow-400 to-white">Bon Appétit!</h2>
+              <p className="text-purple-200 text-xl font-medium italic">"{r.nama}" siap memanjakan lidah Anda.</p>
+              <button onClick={exitCookingMode} className="bg-white text-purple-900 px-12 py-5 rounded-2xl font-black uppercase italic tracking-widest shadow-2xl hover:bg-yellow-400 transition-all">Selesai</button>
+            </div>
+          )}
+        </div>
+
+        {!isDone && (
+          <div className="p-6 border-t border-purple-800 flex justify-between bg-[#2d1b4e]/95 backdrop-blur-md">
+            <button onClick={prevStep} disabled={isPrep} className="p-4 rounded-2xl font-black text-purple-300 disabled:opacity-20 hover:bg-purple-800 transition-all"><ChevronLeft size={28} /></button>
+            <button onClick={nextStep} className="bg-yellow-400 text-purple-950 px-12 py-5 rounded-2xl font-black text-xl flex items-center gap-3 uppercase italic tracking-tight shadow-xl shadow-yellow-400/10 active:scale-95 transition-all">
+              {isPrep ? 'Mulai Gaskeun' : (cookingMode.stepIndex === r.langkah.length - 1 ? 'Selesaikan' : 'Tahap Berikutnya')} <ArrowRight size={24} />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-[#f3f1ff] text-purple-950 flex flex-col font-sans">
+      <nav className="bg-white/80 backdrop-blur-md border-b border-purple-100 sticky top-0 z-10">
+        <div className="max-w-5xl mx-auto px-6 py-5 flex items-center justify-between">
+          <div className="flex items-center gap-3 group cursor-pointer">
+            <SimpleLogo />
+            <div className="flex flex-col leading-none">
+              <h1 className="font-black text-2xl tracking-tighter uppercase italic text-purple-900">MASAK YUK!</h1>
+              <span className="text-[9px] font-black uppercase tracking-[0.3em] text-purple-400">Smart Kitchen AI</span>
+            </div>
+          </div>
+        </div>
+      </nav>
+
+      <main className="max-w-5xl mx-auto px-6 py-12 flex-1 w-full">
+        {recipes.length === 0 ? (
+          <div className="max-w-2xl mx-auto space-y-12 animate-in fade-in slide-in-from-top-4 duration-1000">
+            <div className="text-center space-y-5">
+              <div className="inline-flex items-center gap-2 px-4 py-1.5 bg-white border border-purple-100 rounded-full text-[10px] font-black text-purple-600 uppercase tracking-widest italic shadow-sm">
+                 <Sparkles size={14} className="text-yellow-500" /> Resep Cerdas Tanpa Ribet
+              </div>
+              <h2 className="text-5xl md:text-7xl font-black italic uppercase leading-[0.85] tracking-tighter">MASAK APA <br/><span className="text-transparent bg-clip-text bg-gradient-to-r from-purple-700 to-purple-500">HARI INI?</span></h2>
+              <p className="text-purple-400 font-medium text-lg italic max-w-md mx-auto">Tulis bahan di kulkasmu, biarkan asisten dapur kami meracik menu istimewa.</p>
+            </div>
+
+            <div className="bg-white p-10 rounded-[3rem] shadow-2xl shadow-purple-200/50 border border-purple-50 space-y-8 relative overflow-hidden">
+              <div className="absolute top-0 right-0 w-32 h-32 bg-yellow-400/5 rounded-full -mr-16 -mt-16 blur-3xl"></div>
+              
+              <form onSubmit={handleAddIngredient} className="relative group">
+                <input
+                  type="text"
+                  value={currentInput}
+                  onChange={(e) => setCurrentInput(e.target.value)}
+                  placeholder="Ketik bahan... (e.g. Ayam, Telur)"
+                  className="w-full pl-6 pr-16 py-6 bg-purple-50 rounded-2xl focus:outline-none focus:ring-2 focus:ring-purple-200 font-bold text-xl placeholder:text-purple-200 placeholder:italic transition-all"
+                />
+                <button type="submit" disabled={!currentInput} className="absolute right-3 top-3 bottom-3 aspect-square bg-purple-700 text-yellow-400 rounded-xl flex items-center justify-center shadow-lg transition-transform hover:scale-105 active:scale-95 disabled:opacity-0"><Plus size={24}/></button>
+              </form>
+
+              <div className="flex flex-wrap gap-2 min-h-[40px]">
+                {ingredients.length === 0 ? (
+                  <div className="w-full py-4 border-2 border-dashed border-purple-100 rounded-2xl text-center">
+                    <p className="text-[10px] font-black uppercase text-purple-200 tracking-widest italic">Belum ada bahan yang ditambahkan</p>
+                  </div>
+                ) : (
+                  ingredients.map((ing, i) => (
+                    <span key={i} className="px-5 py-2.5 bg-purple-700 text-yellow-400 rounded-full text-xs font-black uppercase italic flex items-center gap-2 shadow-md animate-in zoom-in-50">
+                      {ing} <button onClick={() => removeIngredient(i)} className="hover:text-white transition-colors"><X size={14}/></button>
+                    </span>
+                  ))
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-6">
+                <div className="space-y-2">
+                  <span className="text-[10px] font-black uppercase text-purple-300 tracking-widest flex items-center gap-1.5 italic"><Flame size={12} className="text-yellow-500" /> Mode Menu</span>
+                  <select value={cuisine} onChange={e => setCuisine(e.target.value)} className="w-full p-4 bg-purple-50 border border-purple-100 rounded-2xl font-black text-sm uppercase italic focus:outline-none focus:ring-2 focus:ring-purple-200">
+                    {cuisineTypes.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-2">
+                  <span className="text-[10px] font-black uppercase text-purple-300 tracking-widest flex items-center gap-1.5 italic"><Users size={12} className="text-purple-600" /> Jumlah Porsi</span>
+                  <div className="flex items-center bg-purple-50 border border-purple-100 rounded-2xl p-1">
+                    <button onClick={() => setServings(Math.max(1, servings-1))} className="p-3 hover:bg-white rounded-xl transition-all"><ChevronLeft size={16}/></button>
+                    <span className="flex-1 text-center font-black italic text-lg">{servings}</span>
+                    <button onClick={() => setServings(servings+1)} className="p-3 hover:bg-white rounded-xl transition-all"><ChevronRight size={16}/></button>
+                  </div>
+                </div>
+              </div>
+
+              <button onClick={generateRecipes} disabled={loading || !ingredients.length} className="w-full py-6 bg-purple-700 hover:bg-purple-900 text-yellow-400 rounded-[2rem] font-black text-xl uppercase italic shadow-2xl shadow-purple-900/20 transition-all disabled:opacity-50 active:scale-[0.98]">
+                {loading ? <div className="flex items-center justify-center gap-3"><Loader2 className="animate-spin" /> Meracik Menu...</div> : 'Gaskeun Cari Resep!'}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="space-y-12 animate-in fade-in duration-700">
+            <div className="flex items-center justify-between border-b-2 border-purple-100 pb-6">
+              <h3 className="text-4xl font-black italic uppercase tracking-tighter">Menu Rekomendasi</h3>
+              <button onClick={() => setRecipes([])} className="px-5 py-2 bg-purple-50 text-purple-400 hover:text-purple-700 rounded-full text-[10px] font-black uppercase tracking-widest transition-all">Ubah Bahan</button>
+            </div>
+            
+            <div className="grid gap-12">
+              {recipes.map((r, i) => (
+                <div key={i} className="bg-white rounded-[3.5rem] overflow-hidden border border-purple-50 shadow-2xl hover:shadow-purple-200/50 transition-all duration-500 group">
+                  <div className="p-10 pb-0">
+                    <div className="flex items-center gap-5 mb-5">
+                      <span className="text-6xl group-hover:scale-110 transition-transform">{r.emoji}</span>
+                      <div>
+                         <h4 className="text-3xl md:text-4xl font-black uppercase italic leading-none tracking-tighter group-hover:text-purple-700 transition-colors">{r.nama}</h4>
+                         <p className="text-purple-400 font-medium italic mt-1">"{r.deskripsi}"</p>
+                      </div>
+                    </div>
+                    
+                    <div className="flex flex-wrap gap-4 mt-8">
+                      <div className="flex items-center gap-2 px-5 py-2.5 bg-purple-50 text-purple-700 rounded-2xl text-[10px] font-black uppercase tracking-widest italic border border-purple-100">
+                        <Clock size={16} className="text-purple-500" /> {r.waktu}
+                      </div>
+                      <div className="flex items-center gap-2 px-5 py-2.5 bg-purple-50 text-purple-700 rounded-2xl text-[10px] font-black uppercase tracking-widest italic border border-purple-100">
+                        <Gauge size={16} className="text-blue-500" /> {r.kesulitan}
+                      </div>
+                      <div className="flex items-center gap-2 px-5 py-2.5 bg-purple-50 text-purple-700 rounded-2xl text-[10px] font-black uppercase tracking-widest italic border border-purple-100">
+                        <Flame size={16} className="text-red-500" /> {r.kalori}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="p-10 grid md:grid-cols-2 gap-12 mt-4 items-end">
+                    <div className="space-y-6">
+                      <h5 className="text-[10px] font-black uppercase tracking-[0.3em] text-purple-300 flex items-center gap-2">
+                        <Utensils size={14} className="text-yellow-500" /> Cuplikan Bahan Utama
+                      </h5>
+                      <div className="bg-purple-50/50 p-6 rounded-[2rem] border border-purple-100">
+                        <ul className="space-y-3">
+                          {r.bahan_utama.slice(0, 3).map((b, idx) => (
+                            <li key={idx} className="text-sm font-bold flex items-center gap-3">
+                               <div className="w-1.5 h-1.5 bg-yellow-400 rounded-full"></div> {b.nama}
+                            </li>
+                          ))}
+                          <li className="text-[10px] font-black uppercase italic text-purple-300 pl-4 mt-2">Dan {r.bahan_utama.length + (r.bahan_tambahan?.length || 0) - 3} bahan lainnya...</li>
+                        </ul>
+                      </div>
+                    </div>
+
+                    <button 
+                      onClick={() => startCooking(r)} 
+                      className="w-full py-6 bg-purple-700 hover:bg-purple-950 text-yellow-400 rounded-[2.5rem] font-black text-xl uppercase italic shadow-2xl shadow-purple-900/10 transition-all flex items-center justify-center gap-4 group/btn"
+                    >
+                      Eksekusi Sekarang <ArrowRight size={24} className="group-hover/btn:translate-x-2 transition-transform" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+
+      <footer className="py-16 border-t border-purple-100 text-center space-y-4">
+        <div className="flex items-center justify-center gap-3 opacity-30 grayscale mb-2">
+           <SimpleLogo className="w-6 h-6" />
+           <span className="font-black italic text-xs">MASAK YUK!</span>
+        </div>
+        <p className="text-xs font-black uppercase tracking-[0.3em] text-purple-300">
+          Dibuat dengan cinta oleh jenarra cu
+        </p>
+        <div className="flex justify-center text-red-400 animate-bounce">
+          <Heart size={16} className="fill-current" />
+        </div>
+      </footer>
+    </div>
+  );
+}
